@@ -6,9 +6,11 @@
       "title": "EditorConfig",
       "scope": "source.editorconfig",
       "path": ".",
-      "file-types": [".editorconfig", "editorconfig"],
-      "injection-regex": "^editorconfig$",
-      "highlights": "queries/highlights.scm"
+      "file-types": [".editorconfig"],
+      "highlights": "queries/highlights.scm",
+      "external-files": [
+        "src/tokens.h"
+      ]
     }
   ],
   "metadata": {
