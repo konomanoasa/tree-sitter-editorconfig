@@ -3,6 +3,16 @@
     "type": "alternation",
     "named": true,
     "fields": {
+      "alternative": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "pattern",
+            "named": true
+          }
+        ]
+      },
       "closing": {
         "multiple": false,
         "required": false,
@@ -40,10 +50,6 @@
       "types": [
         {
           "type": "alternative_separator",
-          "named": true
-        },
-        {
-          "type": "pattern",
           "named": true
         }
       ]
@@ -299,22 +305,22 @@
           }
         ]
       },
+      "end": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
       "issue": {
         "multiple": true,
         "required": false,
         "types": [
           {
             "type": "syntax_issue",
-            "named": true
-          }
-        ]
-      },
-      "lower": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "integer",
             "named": true
           }
         ]
@@ -329,7 +335,17 @@
           }
         ]
       },
-      "upper": {
+      "operator": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "range_separator",
+            "named": true
+          }
+        ]
+      },
+      "start": {
         "multiple": false,
         "required": true,
         "types": [
@@ -339,16 +355,6 @@
           }
         ]
       }
-    },
-    "children": {
-      "multiple": false,
-      "required": true,
-      "types": [
-        {
-          "type": "range_separator",
-          "named": true
-        }
-      ]
     }
   },
   {

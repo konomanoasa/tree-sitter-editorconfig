@@ -47,12 +47,12 @@ Escaped closing braces do not end alternatives
 0:1  - 0:9          name: pattern
 0:1  - 0:9            alternation
 0:1  - 0:2              opening: brace_open `{`
-0:2  - 0:6              pattern
+0:2  - 0:6              alternative: pattern
 0:2  - 0:3                glob_literal `a`
 0:3  - 0:5                escape `\\}`
 0:5  - 0:6                glob_literal `b`
 0:6  - 0:7              alternative_separator `,`
-0:7  - 0:8              pattern
+0:7  - 0:8              alternative: pattern
 0:7  - 0:8                glob_literal `c`
 0:8  - 0:9              closing: brace_close `}`
 0:9  - 0:10         closing: section_close `]`
@@ -135,9 +135,9 @@ Descending negative bounds remain syntax
 0:1  - 0:9          name: pattern
 0:1  - 0:9            numeric_range
 0:1  - 0:2              opening: brace_open `{`
-0:2  - 0:4              lower: integer `-1`
-0:4  - 0:6              range_separator `..`
-0:6  - 0:8              upper: integer `-5`
+0:2  - 0:4              start: integer `-1`
+0:4  - 0:6              operator: range_separator `..`
+0:6  - 0:8              end: integer `-5`
 0:8  - 0:9              closing: brace_close `}`
 0:9  - 0:10         closing: section_close `]`
 
@@ -155,15 +155,15 @@ Nested alternatives and numeric ranges preserve ownership
       name: (pattern
         (alternation
           opening: (brace_open)
-          (pattern
+          alternative: (pattern
             (glob_literal))
           (alternative_separator)
-          (pattern
+          alternative: (pattern
             (numeric_range
               opening: (brace_open)
-              lower: (integer)
-              (range_separator)
-              upper: (integer)
+              start: (integer)
+              operator: (range_separator)
+              end: (integer)
               closing: (brace_close)))
           closing: (brace_close)))
       closing: (section_close)
@@ -281,10 +281,10 @@ Missing alternation close belongs to the alternation before the section close
 0:1 - 0:5         name: pattern
 0:1 - 0:5           alternation
 0:1 - 0:2             opening: brace_open `{`
-0:2 - 0:3             pattern
+0:2 - 0:3             alternative: pattern
 0:2 - 0:3               glob_literal `a`
 0:3 - 0:4             alternative_separator `,`
-0:4 - 0:5             pattern
+0:4 - 0:5             alternative: pattern
 0:4 - 0:5               glob_literal `b`
 0:5 - 0:5             issue: syntax_issue
 0:5 - 0:5               invalid_syntax
@@ -305,9 +305,9 @@ Missing range close belongs to the range before the section close
 0:1 - 0:6         name: pattern
 0:1 - 0:6           numeric_range
 0:1 - 0:2             opening: brace_open `{`
-0:2 - 0:3             lower: integer `1`
-0:3 - 0:5             range_separator `..`
-0:5 - 0:6             upper: integer `2`
+0:2 - 0:3             start: integer `1`
+0:3 - 0:5             operator: range_separator `..`
+0:5 - 0:6             end: integer `2`
 0:6 - 0:6             issue: syntax_issue
 0:6 - 0:6               invalid_syntax
 0:6 - 0:6                 missing_brace_close

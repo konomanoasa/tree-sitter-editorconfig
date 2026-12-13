@@ -3,7 +3,6 @@
 #include "tree_sitter/parser.h"
 #include <string.h>
 
-/* BLANK_LINE onward follows the line start token order. */
 enum Line { LINE_START, BLANK_LINE, COMMENT_LINE, PAIR_LINE, HEADER_LINE };
 
 enum Range {
@@ -19,7 +18,6 @@ enum Range {
 
 static const uint32_t NO_EQUALS = UINT32_MAX;
 
-/* Offsets count characters from the line start. */
 typedef struct {
   uint32_t position, content_end, equals, key_end, glob_end, kind;
 } Scanner;

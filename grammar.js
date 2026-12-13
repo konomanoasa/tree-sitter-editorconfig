@@ -146,16 +146,21 @@ export default grammar({
     alternation: ($) =>
       seq(
         field("opening", alias($._alternation_open, $.brace_open)),
-        optional($.pattern),
-        repeat1(seq($.alternative_separator, optional($.pattern))),
+        optional(field("alternative", $.pattern)),
+        repeat1(
+          seq(
+            $.alternative_separator,
+            optional(field("alternative", $.pattern)),
+          ),
+        ),
         closing($, "brace_close"),
       ),
     numeric_range: ($) =>
       seq(
         field("opening", alias($._range_open, $.brace_open)),
-        field("lower", $.integer),
-        $.range_separator,
-        field("upper", $.integer),
+        field("start", $.integer),
+        field("operator", $.range_separator),
+        field("end", $.integer),
         optional(issue($, "invalid_encoding")),
         closing($, "brace_close"),
       ),
