@@ -6,7 +6,7 @@
 [![PyPI](https://img.shields.io/pypi/v/konomanoasa-tree-sitter-editorconfig)](https://pypi.org/project/konomanoasa-tree-sitter-editorconfig/)
 
 [Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammar for
-EditorConfig Specification 0.17.2.
+EditorConfig 0.17.2.
 
 ## Installation
 
@@ -21,9 +21,10 @@ npm ci
 npm test
 ```
 
-## Specification
+## Specifications
 
-[EditorConfig Specification 0.17.2](https://spec.editorconfig.org/)
+- [EditorConfig Specification 0.17.2](https://spec.editorconfig.org/)
+- [EditorConfig 0.17.2 glob expressions](https://spec.editorconfig.org/#glob-expressions)
 
 ## License
 
