@@ -293,27 +293,21 @@ static bool set(Scanner *s, TSLexer *lexer, const bool *valid) {
   if (c == ']') return take(s, lexer, valid, SET_CLOSE);
   if (c == '!' && valid[SET_NEGATION])
     return take(s, lexer, valid, SET_NEGATION);
-  while (
-    s->position < s->glob_end &&
-    lexer->lookahead != ']' &&
-    lexer->lookahead != -1
-  )
-    advance(s, lexer);
-  return emit(lexer, valid, SET_TEXT);
-}
-
-static bool integer(Scanner *s, TSLexer *lexer, const bool *valid) {
-  if (lexer->lookahead == '-') advance(s, lexer);
-  while (s->position < s->glob_end && digit(lexer->lookahead))
-    advance(s, lexer);
-  return emit(lexer, valid, INTEGER);
+  return take(s, lexer, valid, SET_TEXT);
 }
 
 static bool glob(Scanner *s, TSLexer *lexer, const bool *valid) {
   int32_t c = lexer->lookahead;
   if (c == -1) return undecodable(s, lexer, valid);
   if (valid[SET_TEXT]) return set(s, lexer, valid);
-  if (valid[INTEGER]) return integer(s, lexer, valid);
+  if (valid[DIGITS]) {
+    if (c == '-') return take(s, lexer, valid, INTEGER_SIGN);
+    if (!digit(c)) return false;
+    do {
+      advance(s, lexer);
+    } while (s->position < s->glob_end && digit(lexer->lookahead));
+    return emit(lexer, valid, DIGITS);
+  }
   if (valid[RANGE_SEPARATOR]) {
     advance(s, lexer);
     return take(s, lexer, valid, RANGE_SEPARATOR);

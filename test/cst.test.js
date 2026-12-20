@@ -195,6 +195,36 @@ test("editorconfig: CST helpers reject truncated roots and native recovery", () 
   }
 });
 
+test("editorconfig: set characters and numeric signs split only inside the header", () => {
+  const source = '[[0-9abc]{-12..34}***]\nx = "abc\\ndef"';
+  const tree = parse(source);
+  assert.deepEqual(issues(tree), []);
+  assert.deepEqual(leaves(source, tree), [
+    ["section_open", "["],
+    ["set_open", "["],
+    ["set_text", "0"],
+    ["set_text", "-"],
+    ["set_text", "9"],
+    ["set_text", "a"],
+    ["set_text", "b"],
+    ["set_text", "c"],
+    ["set_close", "]"],
+    ["brace_open", "{"],
+    ["integer_sign", "-"],
+    ["digits", "12"],
+    ["range_separator", ".."],
+    ["digits", "34"],
+    ["brace_close", "}"],
+    ["recursive_wildcard", "**"],
+    ["wildcard", "*"],
+    ["section_close", "]"],
+    ["line_ending", "\n"],
+    ["key_text", "x"],
+    ["assignment_operator", "="],
+    ["value_text", '"abc\\ndef"'],
+  ]);
+});
+
 const largeInputCounts = {
   pairs: 5_000,
   valueCharacters: 100_000,

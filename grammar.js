@@ -71,7 +71,8 @@ export default grammar({
     $._range_open,
     $.brace_close,
     $.alternative_separator,
-    $.integer,
+    $.integer_sign,
+    $.digits,
     $.range_separator,
     ...issueTokens.map(([name]) => $[`_${name}`]),
     $._error_sentinel,
@@ -155,6 +156,7 @@ export default grammar({
         ),
         closing($, "brace_close"),
       ),
+    integer: ($) => seq(optional($.integer_sign), $.digits),
     numeric_range: ($) =>
       seq(
         field("opening", alias($._range_open, $.brace_open)),

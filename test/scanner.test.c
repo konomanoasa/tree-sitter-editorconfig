@@ -52,8 +52,9 @@ init_mock_lexer(struct MockLexer *mock, const int32_t *input, size_t length) {
   };
 }
 
-#include "../src/parser.c"
 #include "../src/scanner.c"
+#include "../src/parser.c"
+#undef TOKEN_COUNT
 
 #ifdef TREE_SITTER_REUSE_ALLOCATOR
 static size_t reuse_live_allocations;
@@ -143,7 +144,7 @@ static void test_lifecycle_and_serialization_round_trip(void) {
 static void test_disabled_and_recovery_scans_preserve_state(void) {
   const int32_t input[] = {'a', '=', 'b'};
   for (unsigned recovery = 0; recovery <= 1; recovery += 1) {
-    bool valid_symbols[ERROR_SENTINEL + 1] = {false};
+    bool valid_symbols[TOKEN_COUNT] = {false};
     for (unsigned symbol = 0; symbol <= ERROR_SENTINEL; symbol += 1) {
       valid_symbols[symbol] = recovery != 0;
     }
@@ -162,7 +163,7 @@ static void test_disabled_and_recovery_scans_preserve_state(void) {
   const Scanner expected = scanner;
   struct MockLexer mock;
   init_mock_lexer(&mock, input, sizeof(input) / sizeof(input[0]));
-  const bool valid_symbols[ERROR_SENTINEL + 1] = {[VALUE_TEXT] = true};
+  const bool valid_symbols[TOKEN_COUNT] = {[VALUE_TEXT] = true};
   assert(!tree_sitter_editorconfig_external_scanner_scan(
     &scanner,
     &mock.lexer,
@@ -171,8 +172,29 @@ static void test_disabled_and_recovery_scans_preserve_state(void) {
   assert(memcmp(&scanner, &expected, sizeof(expected)) == 0);
 }
 
-static void test_restored_pair_state_preserves_token_ranges(void) {
-  const int32_t input[] = {'a', '=', 'b', '\r', '\n'};
+static void test_restored_state_preserves_pair_and_glob_ranges(void) {
+  const int32_t input[] = {
+    'a',
+    '=',
+    'b',
+    '\r',
+    '\n',
+    '[',
+    '[',
+    'a',
+    'b',
+    ']',
+    '{',
+    '-',
+    '1',
+    '2',
+    '.',
+    '.',
+    '3',
+    '}',
+    ']',
+    '\n'
+  };
   const struct {
     enum Token token;
     size_t start;
@@ -183,11 +205,29 @@ static void test_restored_pair_state_preserves_token_ranges(void) {
     {ASSIGNMENT_OPERATOR, 1, 2},
     {VALUE_TEXT, 2, 3},
     {LINE_ENDING, 3, 5},
+    {HEADER_START, 5, 5},
+    {SECTION_OPEN, 5, 6},
+    {SET_OPEN, 6, 7},
+    {SET_TEXT, 7, 8},
+    {SET_TEXT, 8, 9},
+    {SET_CLOSE, 9, 10},
+    {RANGE_OPEN, 10, 11},
+    {INTEGER_SIGN, 11, 12},
+    {DIGITS, 12, 14},
+    {RANGE_SEPARATOR, 14, 16},
+    {DIGITS, 16, 17},
+    {BRACE_CLOSE, 17, 18},
+    {SECTION_CLOSE, 18, 19},
+    {LINE_ENDING, 19, 20},
   };
   Scanner scanner = {0};
   for (size_t index = 0; index < sizeof(cases) / sizeof(cases[0]); index += 1) {
-    bool valid_symbols[ERROR_SENTINEL + 1] = {false};
+    bool valid_symbols[TOKEN_COUNT] = {false};
     valid_symbols[cases[index].token] = true;
+    if (cases[index].token == RANGE_OPEN || cases[index].token == SET_OPEN)
+      valid_symbols[GLOB_LITERAL] = true;
+    if (cases[index].token == SET_CLOSE) valid_symbols[SET_TEXT] = true;
+    if (cases[index].token == INTEGER_SIGN) valid_symbols[DIGITS] = true;
     struct MockLexer mock;
     init_mock_lexer(
       &mock,
@@ -231,7 +271,7 @@ static void test_escape_issues_distinguish_closed_boundaries_from_eof(void) {
       {.position = 2, .content_end = 3, .glob_end = 3, .kind = HEADER_LINE};
     struct MockLexer mock;
     init_mock_lexer(&mock, cases[index].input, cases[index].length);
-    const bool valid_symbols[ERROR_SENTINEL + 1] = {
+    const bool valid_symbols[TOKEN_COUNT] = {
       [GLOB_LITERAL] = true,
       [INVALID_ESCAPE] = true,
       [INCOMPLETE_ESCAPE] = true,
@@ -258,7 +298,7 @@ static void test_nul_is_value_content_and_not_eof(void) {
   };
   struct MockLexer mock;
   init_mock_lexer(&mock, input, sizeof(input) / sizeof(input[0]));
-  const bool valid_symbols[ERROR_SENTINEL + 1] = {[VALUE_TEXT] = true};
+  const bool valid_symbols[TOKEN_COUNT] = {[VALUE_TEXT] = true};
   assert(!mock_eof(&mock.lexer));
   assert(tree_sitter_editorconfig_external_scanner_scan(
     &scanner,
@@ -289,7 +329,7 @@ static void test_failed_allocation_leaves_an_inert_scanner(void) {
   const int32_t input[] = {'a', '=', 'b'};
   struct MockLexer mock;
   init_mock_lexer(&mock, input, sizeof(input) / sizeof(input[0]));
-  const bool valid_symbols[ERROR_SENTINEL + 1] = {[PAIR_START] = true};
+  const bool valid_symbols[TOKEN_COUNT] = {[PAIR_START] = true};
   assert(!tree_sitter_editorconfig_external_scanner_scan(
     failed,
     &mock.lexer,
@@ -310,7 +350,7 @@ int main(void) {
   test_builtin_lexer_accepts_only_physical_eof();
   test_lifecycle_and_serialization_round_trip();
   test_disabled_and_recovery_scans_preserve_state();
-  test_restored_pair_state_preserves_token_ranges();
+  test_restored_state_preserves_pair_and_glob_ranges();
   test_escape_issues_distinguish_closed_boundaries_from_eof();
   test_nul_is_value_content_and_not_eof();
 #ifdef TREE_SITTER_REUSE_ALLOCATOR

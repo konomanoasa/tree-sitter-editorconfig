@@ -20,6 +20,16 @@ function assertEditHistory({ source, edits }) {
 
 const editCases = [
   {
+    name: "edit a set and remove and restore a range sign",
+    source: "[[xy]{-12..34}]",
+    edits: [
+      { byte: 3, deleteBytes: 0, insert: "日" },
+      { byte: 9, deleteBytes: 1, insert: "" },
+      { byte: 9, deleteBytes: 0, insert: "-" },
+      { byte: 3, deleteBytes: 3, insert: "" },
+    ],
+  },
+  {
     name: "multibyte value replacement",
     source: "日本=値\n",
     edits: [{ byte: 7, deleteBytes: 3, insert: "別" }],

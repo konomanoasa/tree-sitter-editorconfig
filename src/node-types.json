@@ -227,6 +227,25 @@
     }
   },
   {
+    "type": "integer",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "digits",
+          "named": true
+        },
+        {
+          "type": "integer_sign",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "invalid_syntax",
     "named": true,
     "fields": {},
@@ -654,6 +673,10 @@
     "named": true
   },
   {
+    "type": "digits",
+    "named": true
+  },
+  {
     "type": "escape",
     "named": true
   },
@@ -666,7 +689,7 @@
     "named": true
   },
   {
-    "type": "integer",
+    "type": "integer_sign",
     "named": true
   },
   {

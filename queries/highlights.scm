@@ -14,7 +14,10 @@
 
 (escape) @string.escape
 
-(integer) @number
+[
+  (integer_sign)
+  (digits)
+] @number
 
 [
   (wildcard)

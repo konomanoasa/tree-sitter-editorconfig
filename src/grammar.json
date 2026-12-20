@@ -712,6 +712,27 @@
         }
       ]
     },
+    "integer": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "integer_sign"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "SYMBOL",
+          "name": "digits"
+        }
+      ]
+    },
     "numeric_range": {
       "type": "SEQ",
       "members": [
@@ -1193,7 +1214,11 @@
     },
     {
       "type": "SYMBOL",
-      "name": "integer"
+      "name": "integer_sign"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "digits"
     },
     {
       "type": "SYMBOL",

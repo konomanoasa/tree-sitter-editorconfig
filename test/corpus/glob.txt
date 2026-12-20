@@ -87,7 +87,18 @@ Set contents are literal
 0:1  - 0:16           character_set
 0:1  - 0:2              opening: set_open `[`
 0:2  - 0:3              negation: set_negation `!`
-0:3  - 0:15             set_text `a-z*{1..2}\\/`
+0:3  - 0:4              set_text `a`
+0:4  - 0:5              set_text `-`
+0:5  - 0:6              set_text `z`
+0:6  - 0:7              set_text `*`
+0:7  - 0:8              set_text `{`
+0:8  - 0:9              set_text `1`
+0:9  - 0:10             set_text `.`
+0:10 - 0:11             set_text `.`
+0:11 - 0:12             set_text `2`
+0:12 - 0:13             set_text `}`
+0:13 - 0:14             set_text `\\`
+0:14 - 0:15             set_text `/`
 0:15 - 0:16             closing: set_close `]`
 0:16 - 0:17         closing: section_close `]`
 
@@ -135,9 +146,13 @@ Descending negative bounds remain syntax
 0:1  - 0:9          name: pattern
 0:1  - 0:9            numeric_range
 0:1  - 0:2              opening: brace_open `{`
-0:2  - 0:4              start: integer `-1`
+0:2  - 0:4              start: integer
+0:2  - 0:3                integer_sign `-`
+0:3  - 0:4                digits `1`
 0:4  - 0:6              operator: range_separator `..`
-0:6  - 0:8              end: integer `-5`
+0:6  - 0:8              end: integer
+0:6  - 0:7                integer_sign `-`
+0:7  - 0:8                digits `5`
 0:8  - 0:9              closing: brace_close `}`
 0:9  - 0:10         closing: section_close `]`
 
@@ -161,9 +176,11 @@ Nested alternatives and numeric ranges preserve ownership
           alternative: (pattern
             (numeric_range
               opening: (brace_open)
-              start: (integer)
+              start: (integer
+                (digits))
               operator: (range_separator)
-              end: (integer)
+              end: (integer
+                (digits))
               closing: (brace_close)))
           closing: (brace_close)))
       closing: (section_close)
@@ -305,9 +322,11 @@ Missing range close belongs to the range before the section close
 0:1 - 0:6         name: pattern
 0:1 - 0:6           numeric_range
 0:1 - 0:2             opening: brace_open `{`
-0:2 - 0:3             start: integer `1`
+0:2 - 0:3             start: integer
+0:2 - 0:3               digits `1`
 0:3 - 0:5             operator: range_separator `..`
-0:5 - 0:6             end: integer `2`
+0:5 - 0:6             end: integer
+0:5 - 0:6               digits `2`
 0:6 - 0:6             issue: syntax_issue
 0:6 - 0:6               invalid_syntax
 0:6 - 0:6                 missing_brace_close
