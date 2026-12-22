@@ -119,6 +119,8 @@ export default grammar({
         $._end,
       ),
     pattern: ($) =>
+      choice($._atoms, seq(optional($._atoms), repeat1($._issue_and_atoms))),
+    _atoms: ($) =>
       repeat1(
         choice(
           $.glob_literal,
@@ -127,16 +129,19 @@ export default grammar({
           $.single_character,
           $.path_separator,
           $.escape,
-          issues($, "escape"),
-          $._undecodable_escape,
           $.character_set,
           $.alternation,
           $.numeric_range,
-          issue($, "invalid_encoding"),
         ),
       ),
-    _undecodable_escape: ($) =>
-      seq($._escape_prefix, issue($, "invalid_encoding")),
+    _issue_and_atoms: ($) =>
+      seq(
+        choice(
+          issues($, "escape"),
+          seq(optional($._escape_prefix), issue($, "invalid_encoding")),
+        ),
+        optional($._atoms),
+      ),
     character_set: ($) =>
       seq(
         field("opening", $.set_open),
@@ -148,14 +153,11 @@ export default grammar({
       seq(
         field("opening", alias($._alternation_open, $.brace_open)),
         optional(field("alternative", $.pattern)),
-        repeat1(
-          seq(
-            $.alternative_separator,
-            optional(field("alternative", $.pattern)),
-          ),
-        ),
+        repeat1($._next_alternative),
         closing($, "brace_close"),
       ),
+    _next_alternative: ($) =>
+      seq($.alternative_separator, optional(field("alternative", $.pattern))),
     integer: ($) => seq(optional($.integer_sign), $.digits),
     numeric_range: ($) =>
       seq(

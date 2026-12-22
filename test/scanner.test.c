@@ -108,6 +108,7 @@ static void test_lifecycle_and_serialization_round_trip(void) {
     .equals = 65536,
     .key_end = 65535,
     .glob_end = 256,
+    .invalid = 42,
     .kind = HEADER_LINE,
   };
   *scanner = expected;
@@ -225,7 +226,7 @@ static void test_restored_state_preserves_pair_and_glob_ranges(void) {
     bool valid_symbols[TOKEN_COUNT] = {false};
     valid_symbols[cases[index].token] = true;
     if (cases[index].token == RANGE_OPEN || cases[index].token == SET_OPEN)
-      valid_symbols[GLOB_LITERAL] = true;
+      valid_symbols[ESCAPE_PREFIX] = true;
     if (cases[index].token == SET_CLOSE) valid_symbols[SET_TEXT] = true;
     if (cases[index].token == INTEGER_SIGN) valid_symbols[DIGITS] = true;
     struct MockLexer mock;
@@ -272,7 +273,7 @@ static void test_escape_issues_distinguish_closed_boundaries_from_eof(void) {
     struct MockLexer mock;
     init_mock_lexer(&mock, cases[index].input, cases[index].length);
     const bool valid_symbols[TOKEN_COUNT] = {
-      [GLOB_LITERAL] = true,
+      [ESCAPE_PREFIX] = true,
       [INVALID_ESCAPE] = true,
       [INCOMPLETE_ESCAPE] = true,
     };

@@ -61,6 +61,11 @@ const editCases = [
     edits: [{ byte: 2, deleteBytes: 3, insert: "*" }],
   },
   {
+    name: "add a pair after an alternative with separate decoding failures",
+    source: Buffer.from("[{a,\xff\\\xffb\xff}]\n", "latin1"),
+    edits: [{ byte: 12, deleteBytes: 0, insert: "k=v" }],
+  },
+  {
     name: "complete an escape at EOF",
     source: "[a\\",
     edits: [{ byte: 3, deleteBytes: 0, insert: "*]" }],

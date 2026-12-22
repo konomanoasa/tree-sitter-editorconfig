@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import EditorConfig from "@konomanoasa/tree-sitter-editorconfig";
+import Parser from "tree-sitter";
 import { root } from "../scripts/tree-sitter.js";
 import nodeTypes from "../src/node-types.json" with { type: "json" };
 import { issues, leaves, owners, parseCst } from "./support/cst.js";
@@ -150,6 +152,59 @@ test("editorconfig: only issues carry the issue field after an undecodable escap
   );
 });
 
+test("editorconfig: field lookup on a pattern skips the issues of its structures", () => {
+  const parser = new Parser();
+  parser.setLanguage(EditorConfig);
+  for (const { source, structure, inner, own } of [
+    { source: "[[]", structure: "character_set", inner: [2, 2], own: null },
+    { source: "[a[]", structure: "character_set", inner: [3, 3], own: null },
+    { source: "[{a,]", structure: "alternation", inner: [4, 4], own: null },
+    { source: "[{1..2]", structure: "numeric_range", inner: [6, 6], own: null },
+    {
+      source: "[{1..2\ud800}\ud800]",
+      structure: "numeric_range",
+      inner: [6, 7],
+      own: [8, 9],
+    },
+  ]) {
+    const root = parser.parse(source).rootNode;
+    for (const { type, range } of [
+      { type: structure, range: inner },
+      { type: "pattern", range: own },
+    ]) {
+      const issue = root.descendantsOfType(type)[0].childForFieldName("issue");
+      assert.deepEqual(
+        issue && [issue.startIndex, issue.endIndex],
+        range,
+        `${source}: ${type}`,
+      );
+    }
+  }
+});
+
+test("editorconfig: only patterns carry the alternative field when a stopped parse resumes", () => {
+  const parser = new Parser();
+  parser.setLanguage(EditorConfig);
+  let stops = 0;
+  for (let count = 1; count <= 40; count++) {
+    const source = `[{${"a,".repeat(count)}}]`;
+    for (let stop = 1; ; stop++) {
+      let reports = 0;
+      const progressCallback = () => ++reports === stop;
+      if (parser.parse(source, null, { progressCallback })) break;
+      stops++;
+      const root = parser.parse(source).rootNode;
+      const [alternation] = root.descendantsOfType("alternation");
+      assert.deepEqual(
+        alternation.childrenForFieldName("alternative").map(({ type }) => type),
+        Array(count).fill("pattern"),
+        `${count} alternatives stopped at report ${stop}`,
+      );
+    }
+  }
+  assert.ok(stops > 0);
+});
+
 test("editorconfig: CST helpers preserve fields, hierarchy and UTF-8 ranges across CRLF", () => {
   const source = "日=値\r\nx=";
   const text = [
@@ -240,3 +295,43 @@ for (const [name, source] of [
     assert.deepEqual(issues(parse(source)), []);
   });
 }
+
+test("editorconfig: decoding distinguishes isolated surrogates from split pairs and U+FFFD", () => {
+  const parser = new Parser();
+  parser.setLanguage(EditorConfig);
+  const source = "\ud800😀=�\udc00\n#😀\ud800\ud800x\n[a\\\ud800😀\\😀[😀]]";
+  for (const bufferSize of [2, 3, 64]) {
+    const root = parser.parse(source, null, { bufferSize }).rootNode;
+    assert.equal(root.hasError, false);
+    assert.deepEqual(
+      root.descendantsOfType("syntax_issue").map((issue) => {
+        const outcome = issue.firstNamedChild;
+        const reason = outcome?.firstNamedChild;
+        return [
+          issue.parent?.type,
+          outcome?.type,
+          reason?.type,
+          reason?.startIndex,
+          reason?.endIndex,
+        ];
+      }),
+      [
+        ["key", "invalid_syntax", "invalid_encoding", 0, 1],
+        ["value", "invalid_syntax", "invalid_encoding", 5, 6],
+        ["comment", "invalid_syntax", "invalid_encoding", 10, 12],
+        ["pattern", "invalid_syntax", "invalid_encoding", 17, 18],
+      ],
+    );
+    assert.deepEqual(
+      root
+        .descendantsOfType(["glob_literal", "escape", "set_text"])
+        .map((node) => [node.type, node.text]),
+      [
+        ["glob_literal", "a"],
+        ["glob_literal", "😀"],
+        ["escape", "\\😀"],
+        ["set_text", "😀"],
+      ],
+    );
+  }
+});
