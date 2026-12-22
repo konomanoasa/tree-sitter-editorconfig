@@ -7316,7 +7316,7 @@ TS_PUBLIC const TSLanguage *tree_sitter_editorconfig(void) {
     .max_reserved_word_set_size = 0,
     .metadata = {
       .major_version = 0,
-      .minor_version = 11,
+      .minor_version = 12,
       .patch_version = 0,
     },
   };
