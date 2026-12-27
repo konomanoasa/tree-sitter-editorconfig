@@ -7,8 +7,14 @@ enum Line { LINE_START, BLANK_LINE, COMMENT_LINE, PAIR_LINE, HEADER_LINE };
 
 static const uint32_t NONE = UINT32_MAX;
 
+// A nonzero 19th byte in a state of up to 24 bytes can keep Tree-sitter 0.27.3
+// from finishing an interrupted parse. `kind` leaves it zero as fifth member.
 typedef struct {
-  uint32_t position, content_end, equals, key_end, glob_end, invalid, kind;
+  uint32_t position, content_end, equals;
+  union {
+    uint32_t key, literal;
+  } end;
+  uint32_t kind, invalid;
 } Scanner;
 
 static bool whitespace(int32_t c) {
@@ -78,11 +84,19 @@ static bool text(
   return emit(lexer, valid, token);
 }
 
+// After a decoding failure a range can only close, so blanks do not continue it.
+static bool cut_range(const bool *valid) {
+  return valid[BRACE_CLOSE] &&
+    !valid[INVALID_ENCODING] &&
+    !valid[ALTERNATIVE_SEPARATOR];
+}
+
 static bool
 boundary_issue(TSLexer *lexer, const bool *valid, enum Token invalid_token) {
   if (!valid[invalid_token] && !valid[invalid_token + 1]) return false;
   lexer->mark_end(lexer);
-  while (whitespace(lexer->lookahead)) lexer->advance(lexer, false);
+  if (!cut_range(valid))
+    while (whitespace(lexer->lookahead)) lexer->advance(lexer, false);
   return emit(
     lexer,
     valid,
@@ -112,7 +126,7 @@ static bool start_line(Scanner *s, TSLexer *lexer, const bool *valid) {
     if (line.content_end == 0) first = c;
     if (line.equals == NONE) {
       if (c == '=') line.equals = length - 1;
-      else line.key_end = length;
+      else line.end.key = length;
     }
     line.content_end = length;
     last = c;
@@ -121,7 +135,8 @@ static bool start_line(Scanner *s, TSLexer *lexer, const bool *valid) {
   else if (first == '#' || first == ';') line.kind = COMMENT_LINE;
   else if (first == '[' && (last == ']' || line.equals == NONE)) {
     line.kind = HEADER_LINE;
-    line.glob_end = line.content_end - (last == ']' ? 1 : 0);
+    line.end.literal = 0;
+    if (last == ']') line.content_end--;
   } else line.kind = PAIR_LINE;
   *s = line;
   return emit(
@@ -154,8 +169,8 @@ static bool comment(Scanner *s, TSLexer *lexer, const bool *valid) {
 }
 
 static bool pair(Scanner *s, TSLexer *lexer, const bool *valid) {
-  if (s->position < s->key_end)
-    return text(s, lexer, valid, KEY_TEXT, s->key_end);
+  if (s->position < s->end.key)
+    return text(s, lexer, valid, KEY_TEXT, s->end.key);
   if (s->equals == NONE)
     return boundary_issue(lexer, valid, INVALID_MISSING_ASSIGNMENT_OPERATOR) ||
       end_line(s, lexer, valid);
@@ -188,39 +203,60 @@ static bool integer(TSLexer *lexer, uint32_t *position) {
   return true;
 }
 
-static enum Token brace(Scanner *s, TSLexer *lexer, bool leading) {
-  uint32_t position = s->position, depth = 1;
-  int32_t delimiter = 0;
-  bool in_set = false, escaped = false;
+static void peek_brace_text(TSLexer *lexer, uint32_t *position, uint32_t end) {
+  int32_t c = lexer->lookahead;
+  peek(lexer, position);
+  if (c == '[') {
+    while (*position < end && lexer->lookahead != ']') peek(lexer, position);
+    if (*position < end) peek(lexer, position);
+  } else if (c == '\\' && *position < end && lexer->lookahead != '/') {
+    peek(lexer, position);
+  }
+}
+
+static bool
+stop_at_brace(Scanner *s, TSLexer *lexer, bool leading, enum Token *token) {
+  uint32_t end = s->invalid < s->content_end ? s->invalid : s->content_end;
+  uint32_t position = s->position, depth = 1, separator = NONE;
   peek(lexer, &position);
-  if (leading) lexer->mark_end(lexer);
+  if (leading) {
+    s->position++;
+    lexer->mark_end(lexer);
+  }
   bool range = integer(lexer, &position) &&
     dot(lexer, &position) &&
     dot(lexer, &position) &&
     integer(lexer, &position);
-  while (position < s->glob_end && position != s->invalid) {
+  while (position < end) {
     int32_t c = lexer->lookahead;
-    if (!in_set && !escaped && depth == 1 && (c == '}' || c == ',')) {
-      delimiter = c;
+    if (c == ',' && depth == 1) {
+      if (leading) *token = ALTERNATION_OPEN;
+      return true;
+    }
+    if (c == '}' && depth == 1) {
+      peek(lexer, &position);
       break;
     }
     range = false;
-    if (in_set) in_set = c != ']';
-    else if (escaped) escaped = false;
-    else if (c == '\\') escaped = true;
-    else if (c == '[') in_set = true;
-    else if (c == '{') depth++;
+    if (c == '{') depth++;
     else if (c == '}') depth--;
-    peek(lexer, &position);
+    else if (c == '/' && separator == NONE) separator = position;
+    peek_brace_text(lexer, &position, end);
   }
-  if (delimiter == ',' || range) {
-    if (leading) s->position++;
-    return delimiter == ',' ? ALTERNATION_OPEN : RANGE_OPEN;
+  if (range) {
+    if (leading) *token = RANGE_OPEN;
+    return true;
   }
-  if (delimiter == '}') peek(lexer, &position);
+  if (separator != NONE) {
+    // A later comma could turn this into an alternation, so the mark
+    // stayed at the opening brace. Resume there to reach the first slash.
+    s->end.literal = position;
+    if (s->position < separator) *token = LITERAL_PREFIX;
+    return true;
+  }
   s->position = position;
   lexer->mark_end(lexer);
-  return GLOB_LITERAL;
+  return false;
 }
 
 static bool literal_character(int32_t c, const bool *valid) {
@@ -242,17 +278,22 @@ static bool literal_character(int32_t c, const bool *valid) {
 
 static bool literal(Scanner *s, TSLexer *lexer, const bool *valid) {
   uint32_t start = s->position;
-  while (s->position < s->glob_end && s->position != s->invalid) {
+  if (s->position < s->end.literal) {
+    while (s->position < s->end.literal && lexer->lookahead != '/')
+      peek_brace_text(lexer, &s->position, s->end.literal);
+    lexer->mark_end(lexer);
+    if (s->position < s->end.literal) return emit(lexer, valid, GLOB_LITERAL);
+    s->end.literal = 0;
+  }
+  enum Token token = GLOB_LITERAL;
+  while (s->position < s->content_end && s->position != s->invalid) {
     int32_t c = lexer->lookahead;
     if (c == '{') {
-      bool leading = s->position == start;
-      enum Token open = brace(s, lexer, leading);
-      if (open != GLOB_LITERAL)
-        return emit(lexer, valid, leading ? open : GLOB_LITERAL);
+      if (stop_at_brace(s, lexer, s->position == start, &token)) break;
     } else if (literal_character(c, valid)) advance(s, lexer);
     else break;
   }
-  return emit(lexer, valid, GLOB_LITERAL);
+  return emit(lexer, valid, token);
 }
 
 static bool atom(Scanner *s, TSLexer *lexer, const bool *valid) {
@@ -264,13 +305,11 @@ static bool atom(Scanner *s, TSLexer *lexer, const bool *valid) {
       return emit(lexer, valid, WILDCARD);
     case '?':
       return take(s, lexer, valid, SINGLE_CHARACTER);
-    case '/':
-      return take(s, lexer, valid, PATH_SEPARATOR);
     case '[':
       return take(s, lexer, valid, SET_OPEN);
     case '\\':
       advance(s, lexer);
-      if (s->position == s->glob_end)
+      if (s->position == s->content_end)
         return boundary_issue(lexer, valid, INVALID_ESCAPE);
       if (s->position == s->invalid) return emit(lexer, valid, ESCAPE_PREFIX);
       return take(s, lexer, valid, ESCAPE);
@@ -291,6 +330,9 @@ static bool glob(Scanner *s, TSLexer *lexer, const bool *valid) {
   int32_t c = lexer->lookahead;
   if (s->position == s->invalid) return undecodable(s, lexer, valid);
   if (valid[SET_TEXT]) return set(s, lexer, valid);
+  if (c == '/' && valid[PATH_SEPARATOR])
+    return take(s, lexer, valid, PATH_SEPARATOR);
+  if (s->position < s->end.literal) return literal(s, lexer, valid);
   if (valid[DIGITS]) {
     if (c == '-') return take(s, lexer, valid, INTEGER_SIGN);
     while (digit(lexer->lookahead)) advance(s, lexer);
@@ -304,25 +346,21 @@ static bool glob(Scanner *s, TSLexer *lexer, const bool *valid) {
   if (c == ',' && valid[ALTERNATIVE_SEPARATOR])
     return take(s, lexer, valid, ALTERNATIVE_SEPARATOR);
   if (valid[ESCAPE_PREFIX]) return atom(s, lexer, valid);
-  lexer->mark_end(lexer);
-  return emit(lexer, valid, INVALID_MISSING_BRACE_CLOSE);
+  return boundary_issue(lexer, valid, INVALID_MISSING_BRACE_CLOSE);
 }
 
 static bool header(Scanner *s, TSLexer *lexer, const bool *valid) {
   if (valid[SECTION_OPEN]) return take(s, lexer, valid, SECTION_OPEN);
-  if (s->position < s->glob_end) return glob(s, lexer, valid);
-  if (s->position == s->glob_end) {
-    if (
-      boundary_issue(lexer, valid, INVALID_MISSING_SET_CLOSE) ||
-      boundary_issue(lexer, valid, INVALID_MISSING_BRACE_CLOSE)
-    )
-      return true;
-    if (s->glob_end < s->content_end)
-      return take(s, lexer, valid, SECTION_CLOSE);
-    if (boundary_issue(lexer, valid, INVALID_MISSING_SECTION_CLOSE))
-      return true;
-  }
-  return end_line(s, lexer, valid);
+  if (s->position < s->content_end) return glob(s, lexer, valid);
+  if (s->position > s->content_end) return end_line(s, lexer, valid);
+  if (
+    boundary_issue(lexer, valid, INVALID_MISSING_SET_CLOSE) ||
+    boundary_issue(lexer, valid, INVALID_MISSING_BRACE_CLOSE)
+  )
+    return true;
+  if (lexer->lookahead == ']') return take(s, lexer, valid, SECTION_CLOSE);
+  return boundary_issue(lexer, valid, INVALID_MISSING_SECTION_CLOSE) ||
+    end_line(s, lexer, valid);
 }
 
 static bool scan(Scanner *s, TSLexer *lexer, const bool *valid) {

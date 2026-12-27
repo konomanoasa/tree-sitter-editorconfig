@@ -205,6 +205,17 @@ const finalCaptureCases = [
     ],
   },
   {
+    name: "path separator between literal brace fragments",
+    source: "[{a/b}]",
+    captures: [
+      [0, 1, "punctuation.bracket"],
+      [1, 3, "string.special.path"],
+      [3, 4, "punctuation.delimiter"],
+      [4, 6, "string.special.path"],
+      [6, 7, "punctuation.bracket"],
+    ],
+  },
+  {
     name: "set and numeric bounds",
     source: "[[!a-z]/{-1..3}]",
     captures: [

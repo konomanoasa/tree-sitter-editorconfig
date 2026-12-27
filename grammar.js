@@ -56,7 +56,8 @@ export default grammar({
     $.value_text,
     $.section_open,
     $.section_close,
-    $.glob_literal,
+    $._literal_prefix,
+    $._glob_literal,
     $.wildcard,
     $.recursive_wildcard,
     $.single_character,
@@ -142,6 +143,7 @@ export default grammar({
         ),
         optional($._atoms),
       ),
+    glob_literal: ($) => seq(optional($._literal_prefix), $._glob_literal),
     character_set: ($) =>
       seq(
         field("opening", $.set_open),

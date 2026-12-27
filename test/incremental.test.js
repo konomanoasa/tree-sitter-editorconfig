@@ -156,6 +156,16 @@ const editCases = [
     edits: [{ byte: 3, deleteBytes: 2, insert: "" }],
   },
   {
+    name: "reclassify a brace after a slash and move the slash into a set",
+    source: "[{a/b*}]",
+    edits: [
+      { byte: 4, deleteBytes: 1, insert: "," },
+      { byte: 4, deleteBytes: 1, insert: "b" },
+      { byte: 2, deleteBytes: 3, insert: "[/]" },
+      { byte: 2, deleteBytes: 3, insert: "a/b" },
+    ],
+  },
+  {
     name: "nested alternative edit",
     source: "[{a,{b,c}}]",
     edits: [{ byte: 7, deleteBytes: 1, insert: "" }],
@@ -206,6 +216,14 @@ const editCases = [
       Buffer.from("é}]"),
     ]),
     edits: [{ byte: 8, deleteBytes: 1, insert: "" }],
+  },
+  {
+    name: "add and remove a blank after a numeric range cut at EOF",
+    source: Buffer.from([91, 123, 49, 46, 46, 50, 255]),
+    edits: [
+      { byte: 7, deleteBytes: 0, insert: " " },
+      { byte: 7, deleteBytes: 1, insert: "" },
+    ],
   },
   {
     name: "CRLF becomes lone CR",

@@ -110,6 +110,21 @@ for (const { name, prefix, suffix, expectedLeaves } of [
       ["section_close", "]"],
     ],
   },
+  {
+    name: "literal brace backslash after a path separator",
+    prefix: "[{/\\",
+    suffix: "*}]",
+    expectedLeaves: [
+      ["section_open", "["],
+      ["glob_literal", "{"],
+      ["path_separator", "/"],
+      ["glob_literal", "\\"],
+      ["invalid_encoding", "\uFFFD\uFFFD\uFFFD"],
+      ["wildcard", "*"],
+      ["glob_literal", "}"],
+      ["section_close", "]"],
+    ],
+  },
 ]) {
   test(`editorconfig: an invalid UTF-8 run inside ${name} has an isolated range`, () => {
     const source = Buffer.concat([
@@ -155,6 +170,17 @@ for (const { name, suffix, expected, expectedOwners, tail } of [
     expected: [
       ["invalid_syntax", "invalid_encoding", 6, 7],
       ["incomplete_syntax", "missing_brace_close", 7, 7],
+      ["incomplete_syntax", "missing_section_close", 7, 7],
+    ],
+    expectedOwners: ["numeric_range", "numeric_range", "section_header"],
+    tail: [],
+  },
+  {
+    name: "before blanks at EOF",
+    suffix: " ",
+    expected: [
+      ["invalid_syntax", "invalid_encoding", 6, 7],
+      ["invalid_syntax", "missing_brace_close", 7, 7],
       ["incomplete_syntax", "missing_section_close", 7, 7],
     ],
     expectedOwners: ["numeric_range", "numeric_range", "section_header"],

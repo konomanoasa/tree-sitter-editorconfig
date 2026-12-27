@@ -106,10 +106,9 @@ static void test_lifecycle_and_serialization_round_trip(void) {
     .position = 1,
     .content_end = UINT32_MAX,
     .equals = 65536,
-    .key_end = 65535,
-    .glob_end = 256,
-    .invalid = 42,
+    .end.literal = 65535,
     .kind = HEADER_LINE,
+    .invalid = 42,
   };
   *scanner = expected;
   enum { GUARD_SIZE = 1, GUARD_BYTE = 0x5a };
@@ -142,6 +141,25 @@ static void test_lifecycle_and_serialization_round_trip(void) {
   tree_sitter_editorconfig_external_scanner_destroy(scanner);
 }
 
+static void test_inline_state_leaves_its_19th_byte_zero(void) {
+  enum { INLINE_STATE_SIZE = 24, MISREAD_BYTE = 18 };
+  const int32_t input[] = {'[', 'a', ']'};
+  Scanner scanner = {0};
+  struct MockLexer mock;
+  init_mock_lexer(&mock, input, sizeof(input) / sizeof(input[0]));
+  const bool valid_symbols[TOKEN_COUNT] = {[HEADER_START] = true};
+  assert(tree_sitter_editorconfig_external_scanner_scan(
+    &scanner,
+    &mock.lexer,
+    valid_symbols
+  ));
+  char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+  const unsigned length =
+    tree_sitter_editorconfig_external_scanner_serialize(&scanner, buffer);
+  assert(length <= INLINE_STATE_SIZE);
+  assert(buffer[MISREAD_BYTE] == 0);
+}
+
 static void test_disabled_and_recovery_scans_preserve_state(void) {
   const int32_t input[] = {'a', '=', 'b'};
   for (unsigned recovery = 0; recovery <= 1; recovery += 1) {
@@ -160,7 +178,7 @@ static void test_disabled_and_recovery_scans_preserve_state(void) {
     ));
     assert(memcmp(&scanner, &expected, sizeof(expected)) == 0);
   }
-  Scanner scanner = {.kind = PAIR_LINE, .content_end = 1, .key_end = 1};
+  Scanner scanner = {.kind = PAIR_LINE, .content_end = 1, .end.key = 1};
   const Scanner expected = scanner;
   struct MockLexer mock;
   init_mock_lexer(&mock, input, sizeof(input) / sizeof(input[0]));
@@ -193,6 +211,11 @@ static void test_restored_state_preserves_pair_and_glob_ranges(void) {
     '.',
     '3',
     '}',
+    '{',
+    'a',
+    '/',
+    '*',
+    '}',
     ']',
     '\n'
   };
@@ -218,14 +241,22 @@ static void test_restored_state_preserves_pair_and_glob_ranges(void) {
     {RANGE_SEPARATOR, 14, 16},
     {DIGITS, 16, 17},
     {BRACE_CLOSE, 17, 18},
-    {SECTION_CLOSE, 18, 19},
-    {LINE_ENDING, 19, 20},
+    {LITERAL_PREFIX, 18, 19},
+    {GLOB_LITERAL, 19, 20},
+    {PATH_SEPARATOR, 20, 21},
+    {GLOB_LITERAL, 21, 23},
+    {SECTION_CLOSE, 23, 24},
+    {LINE_ENDING, 24, 25},
   };
   Scanner scanner = {0};
   for (size_t index = 0; index < sizeof(cases) / sizeof(cases[0]); index += 1) {
     bool valid_symbols[TOKEN_COUNT] = {false};
     valid_symbols[cases[index].token] = true;
-    if (cases[index].token == RANGE_OPEN || cases[index].token == SET_OPEN)
+    if (
+      cases[index].token == RANGE_OPEN ||
+      cases[index].token == SET_OPEN ||
+      cases[index].token == LITERAL_PREFIX
+    )
       valid_symbols[ESCAPE_PREFIX] = true;
     if (cases[index].token == SET_CLOSE) valid_symbols[SET_TEXT] = true;
     if (cases[index].token == INTEGER_SIGN) valid_symbols[DIGITS] = true;
@@ -268,8 +299,7 @@ static void test_escape_issues_distinguish_closed_boundaries_from_eof(void) {
     {{'\\', 0}, 1, INCOMPLETE_ESCAPE},
   };
   for (size_t index = 0; index < sizeof(cases) / sizeof(cases[0]); index += 1) {
-    Scanner scanner =
-      {.position = 2, .content_end = 3, .glob_end = 3, .kind = HEADER_LINE};
+    Scanner scanner = {.position = 2, .content_end = 3, .kind = HEADER_LINE};
     struct MockLexer mock;
     init_mock_lexer(&mock, cases[index].input, cases[index].length);
     const bool valid_symbols[TOKEN_COUNT] = {
@@ -294,7 +324,7 @@ static void test_nul_is_value_content_and_not_eof(void) {
     .position = 2,
     .content_end = 3,
     .equals = 1,
-    .key_end = 1,
+    .end.key = 1,
     .kind = PAIR_LINE
   };
   struct MockLexer mock;
@@ -350,6 +380,7 @@ static void test_failed_allocation_leaves_an_inert_scanner(void) {
 int main(void) {
   test_builtin_lexer_accepts_only_physical_eof();
   test_lifecycle_and_serialization_round_trip();
+  test_inline_state_leaves_its_19th_byte_zero();
   test_disabled_and_recovery_scans_preserve_state();
   test_restored_state_preserves_pair_and_glob_ranges();
   test_escape_issues_distinguish_closed_boundaries_from_eof();

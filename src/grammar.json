@@ -554,6 +554,27 @@
         }
       ]
     },
+    "glob_literal": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "_literal_prefix"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_glob_literal"
+        }
+      ]
+    },
     "character_set": {
       "type": "SEQ",
       "members": [
@@ -1204,7 +1225,11 @@
     },
     {
       "type": "SYMBOL",
-      "name": "glob_literal"
+      "name": "_literal_prefix"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_glob_literal"
     },
     {
       "type": "SYMBOL",

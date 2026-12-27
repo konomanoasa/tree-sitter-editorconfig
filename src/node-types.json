@@ -192,6 +192,11 @@
     }
   },
   {
+    "type": "glob_literal",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "incomplete_syntax",
     "named": true,
     "fields": {},
@@ -678,10 +683,6 @@
   },
   {
     "type": "escape",
-    "named": true
-  },
-  {
-    "type": "glob_literal",
     "named": true
   },
   {
