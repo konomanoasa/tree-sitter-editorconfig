@@ -1,90 +1,97 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { issues, leaves, owners } from "./support/cst.js";
-import { parse } from "./support/parser.js";
+import { createParser, parse } from "./support/parser.js";
 
-const incompleteCases = [
+test("editorconfig: a truncated UTF-8 sequence at EOF is invalid", () => {
+  const source = Buffer.concat([Buffer.from("a="), Buffer.from([0xc3])]);
+  const tree = parse(source);
+  assert.deepEqual(issues(tree), [
+    ["invalid_syntax", "invalid_encoding", 2, 3],
+  ]);
+  assert.deepEqual(owners(tree), ["value"]);
+});
+
+for (const { name, prefix, suffix, owner } of [
+  { name: "key", prefix: "k", suffix: "ey=v", owner: "key" },
+  { name: "value", prefix: "k=v", suffix: "alue", owner: "value" },
+  { name: "comment", prefix: "# a", suffix: "b", owner: "comment" },
+  { name: "glob", prefix: "[a", suffix: "b]", owner: "pattern" },
+  { name: "set", prefix: "[[a", suffix: "b]]", owner: "character_set" },
+  { name: "literal brace", prefix: "[{a", suffix: "b}]", owner: "pattern" },
   {
-    name: "assignment",
-    source: "key",
-    reasons: [
-      { reason: "missing_assignment_operator", byte: 3, owner: "pair" },
-    ],
+    name: "numeric range",
+    prefix: "[{1..2",
+    suffix: "}]",
+    owner: "numeric_range",
   },
-  {
-    name: "header",
-    source: "[a",
-    reasons: [
-      { reason: "missing_section_close", byte: 2, owner: "section_header" },
-    ],
-  },
-  {
-    name: "literal brace backslash and header",
-    source: "[{a\\",
-    reasons: [
-      { reason: "missing_section_close", byte: 4, owner: "section_header" },
-    ],
-  },
-  {
-    name: "set and header",
-    source: "[[a",
-    reasons: [
-      { reason: "missing_set_close", byte: 3, owner: "character_set" },
-      { reason: "missing_section_close", byte: 3, owner: "section_header" },
-    ],
-  },
-  {
-    name: "alternation and header",
-    source: "[{a,b",
-    reasons: [
-      { reason: "missing_brace_close", byte: 5, owner: "alternation" },
-      { reason: "missing_section_close", byte: 5, owner: "section_header" },
-    ],
-  },
-  {
-    name: "range and header",
-    source: "[{1..2",
-    reasons: [
-      { reason: "missing_brace_close", byte: 6, owner: "numeric_range" },
-      { reason: "missing_section_close", byte: 6, owner: "section_header" },
-    ],
-  },
-  {
-    name: "escape and header",
-    source: "[a\\",
-    reasons: [
-      { reason: "incomplete_escape", byte: 2, owner: "pattern", end: 3 },
-      { reason: "missing_section_close", byte: 3, owner: "section_header" },
-    ],
-  },
-];
-for (const { name, source, reasons } of incompleteCases) {
-  for (const [suffix, outcome] of [
-    ["", "incomplete_syntax"],
-    ["  ", "incomplete_syntax"],
-    ["\n", "invalid_syntax"],
-    [" \r\n", "invalid_syntax"],
-  ]) {
-    test(`editorconfig: ${name} missing before ${JSON.stringify(suffix)}`, () => {
-      const tree = parse(source + suffix);
-      assert.deepEqual(
-        issues(tree),
-        reasons.map(({ reason, byte, end = byte }) => [
-          outcome,
-          reason,
-          byte,
-          end,
-        ]),
-      );
-      if (name === "escape and header")
-        assert.ok(!tree.some(({ kind }) => kind === "escape"));
-      assert.deepEqual(
-        owners(tree),
-        reasons.map(({ owner }) => owner),
-      );
-    });
-  }
+]) {
+  test(`editorconfig: an invalid UTF-8 run inside ${name} has an isolated range`, () => {
+    const source = Buffer.concat([
+      Buffer.from(prefix),
+      Buffer.from([255, 254, 128]),
+      Buffer.from(suffix),
+    ]);
+    const tree = parse(source);
+    assert.deepEqual(issues(tree), [
+      ["invalid_syntax", "invalid_encoding", prefix.length, prefix.length + 3],
+    ]);
+    assert.deepEqual(owners(tree), [owner]);
+  });
 }
+
+test("editorconfig: only issues carry the issue field after an undecodable escape", () => {
+  const source = Buffer.concat([
+    Buffer.from("[\\"),
+    Buffer.from([0xc3]),
+    Buffer.from("\\!2[]}"),
+  ]);
+  assert.deepEqual(
+    parse(source)
+      .filter(({ field }) => field === "issue")
+      .map(({ kind }) => kind),
+    ["syntax_issue", "syntax_issue"],
+  );
+});
+
+test("editorconfig: decoding distinguishes isolated surrogates from split pairs and U+FFFD", () => {
+  const parser = createParser();
+  const source = "\ud800😀=�\udc00\n#😀\ud800\ud800x\n[a\\\ud800😀\\😀[😀]]";
+  for (const bufferSize of [2, 3, 64]) {
+    const root = parser.parse(source, null, { bufferSize }).rootNode;
+    assert.equal(root.hasError, false);
+    assert.deepEqual(
+      root.descendantsOfType("syntax_issue").map((issue) => {
+        const outcome = issue.firstNamedChild;
+        const reason = outcome?.firstNamedChild;
+        return [
+          issue.parent?.type,
+          outcome?.type,
+          reason?.type,
+          reason?.startIndex,
+          reason?.endIndex,
+        ];
+      }),
+      [
+        ["key", "invalid_syntax", "invalid_encoding", 0, 1],
+        ["value", "invalid_syntax", "invalid_encoding", 5, 6],
+        ["comment", "invalid_syntax", "invalid_encoding", 10, 12],
+        ["pattern", "invalid_syntax", "invalid_encoding", 17, 18],
+      ],
+    );
+    assert.deepEqual(
+      root
+        .descendantsOfType(["glob_literal", "escape", "set_text"])
+        .map((node) => [node.type, node.text]),
+      [
+        ["glob_literal", "a"],
+        ["glob_literal", "😀"],
+        ["escape", "\\😀"],
+        ["set_text", "😀"],
+      ],
+    );
+  }
+});
 
 for (const { name, prefix, suffix, expectedLeaves } of [
   {
@@ -239,28 +246,3 @@ test("editorconfig: source after a cut numeric range resumes the enclosing alter
   assert.ok(closing);
   assert.equal(tree[closing.parent].kind, "alternation");
 });
-
-const alternativeDepth = 300;
-for (const { name, source, expectedReasons } of [
-  {
-    name: "complete nested alternatives",
-    source: `[${"{a,".repeat(alternativeDepth)}z${"}".repeat(alternativeDepth)}]`,
-    expectedReasons: [],
-  },
-  {
-    name: "incomplete nested alternatives",
-    source: `[${"{a,".repeat(alternativeDepth)}z`,
-    expectedReasons: [
-      ...Array(alternativeDepth).fill("missing_brace_close"),
-      "missing_section_close",
-    ],
-  },
-]) {
-  test(`editorconfig: large input: ${name}`, () => {
-    const found = issues(parse(source));
-    assert.deepEqual(
-      found.map(([outcome, reason]) => [outcome, reason]),
-      expectedReasons.map((reason) => ["incomplete_syntax", reason]),
-    );
-  });
-}

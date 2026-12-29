@@ -76,10 +76,17 @@ function createHighlighter({ directory, root, run, captureNames }) {
   );
   writeFileSync(capturePath, `${captureNames.join("\n")}\n`);
 
-  return (scope, source) => {
-    const path = join(directory, "highlight.txt");
+  return (scope, source, fileName) => {
+    const path = join(directory, fileName ?? "highlight.txt");
     writeFileSync(path, source);
-    const parsed = run(["parse", "--cst", "--scope", scope, path]);
+    const parsed = run([
+      "parse",
+      "--cst",
+      "--config-path",
+      configPath,
+      ...(fileName ? [] : ["--scope", scope]),
+      path,
+    ]);
     assert.doesNotMatch(parsed, /^[0-9: \t-]+•/m, parsed);
     const captures = renderedCaptures(
       run([
@@ -172,6 +179,7 @@ after(() => {
 
 function assertCommand(arguments_) {
   const result = runner.run(arguments_, {
+    cwd: directory,
     timeout: commandTimeoutMs,
   });
   assert.ifError(result.error);
@@ -279,18 +287,8 @@ for (const grammar of grammars) {
 
 test("editorconfig: the file name .editorconfig selects the grammar", () => {
   const source = "key = value\n";
-  const path = join(directory, ".editorconfig");
-  writeFileSync(path, source);
-  const html = assertCommand([
-    "highlight",
-    "--html",
-    "--layout",
-    "fragment",
-    "--style",
-    "classes",
-    path,
-  ]);
-  assertCaptures(source, renderedCaptures(html, source), [
+  const actual = highlight(grammars[0].scope, source, ".editorconfig");
+  assertCaptures(source, actual, [
     [0, 3, "property"],
     [4, 5, "operator"],
     [6, 11, "string"],

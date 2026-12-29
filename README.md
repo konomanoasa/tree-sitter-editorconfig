@@ -10,6 +10,8 @@
 [Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammar for
 EditorConfig 0.17.2.
 
+This grammar was written from scratch.
+
 ## Installation
 
 ```sh

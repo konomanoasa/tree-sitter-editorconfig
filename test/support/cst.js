@@ -1,48 +1,76 @@
 import assert from "node:assert/strict";
 
-function parseCst(text, source) {
-  const bytes = Buffer.from(source);
+function lineOffsets(bytes) {
+  const offsets = [0];
   const newlineByte = 0x0a;
-  const starts = [0];
-  for (const [offset, value] of bytes.entries())
-    if (value === newlineByte) starts.push(offset + 1);
-  const nodes = [],
-    ancestors = [];
-  for (const line of text.split("\n")) {
-    const location = /^([0-9]+):([0-9]+) +- +([0-9]+):([0-9]+) +/.exec(line);
-    if (!location) continue;
-    const match = /^(([a-z_]+): )?([a-z_]+|ERROR|MISSING)/.exec(
-      line.slice(location[0].length),
+  for (const [index, byte] of bytes.entries()) {
+    if (byte === newlineByte) offsets.push(index + 1);
+  }
+  return offsets;
+}
+
+function* cstRows(output) {
+  for (const line of output.split("\n")) {
+    const match = /^([0-9]+:[0-9]+) +- +([0-9]+:[0-9]+)( +)([^\n]*)$/.exec(
+      line,
     );
     if (!match) continue;
-    const indentation = location[0].length;
-    while (ancestors.length && ancestors.at(-1).indentation >= indentation)
-      ancestors.pop();
-    const start = starts[Number(location[1])] + Number(location[2]);
-    const end = starts[Number(location[3])] + Number(location[4]);
-    nodes.push({
-      kind: match[3],
-      field: match[2] ?? null,
-      start,
-      end,
-      parent: ancestors.at(-1)?.index ?? null,
-    });
-    ancestors.push({ indentation, index: nodes.length - 1 });
+    const [, start, end, padding, label] = match;
+    const recovery = label.startsWith("•");
+    const content = recovery ? label.slice(1) : label;
+    if (content.startsWith("`")) continue;
+    const width = line.indexOf("-") - 1;
+    const depth =
+      padding.length - Math.max(0, width - end.length) + Number(recovery);
+    yield { start, end, depth, content, line, recovery };
   }
-  assert.equal(nodes[0]?.kind, "document", text);
-  assert.equal(nodes[0].end, bytes.length, text);
+}
+
+export function parseCst(cst, source) {
+  const bytes = Buffer.from(source);
+  const offsets = lineOffsets(bytes);
+  const nodes = [];
+  const ancestors = [];
+  for (const row of cstRows(cst)) {
+    const { start, end, content, depth } = row;
+    assert.ok(!row.recovery, cst);
+    const label =
+      /^(?:([a-z_0-9]+): )?([a-z_0-9]+|ERROR|MISSING|"(?:[^"\\]|\\.)*")/.exec(
+        content,
+      );
+    if (!label) continue;
+    const [, field, kind] = label;
+    while (ancestors.at(-1)?.depth >= depth) ancestors.pop();
+    const parent = ancestors.at(-1)?.index ?? null;
+    const [startRow, startColumn] = start.split(":").map(Number);
+    const [endRow, endColumn] = end.split(":").map(Number);
+    ancestors.push({ depth, index: nodes.length });
+    const named = !kind.startsWith('"');
+    nodes.push({
+      kind: named ? kind : JSON.parse(kind),
+      field: field ?? null,
+      parent,
+      start: offsets[startRow] + startColumn,
+      end: offsets[endRow] + endColumn,
+    });
+  }
+  assert.equal(nodes[0]?.kind, "document", cst);
+  assert.equal(nodes[0].end, bytes.length, cst);
   assert.ok(
     !nodes.some(({ kind }) => kind === "ERROR" || kind === "MISSING"),
-    text,
+    cst,
   );
   return nodes;
 }
 
-function issues(nodes) {
+export function issues(nodes) {
   return nodes.flatMap((node, index) => {
     if (node.kind !== "syntax_issue") return [];
-    const outcome = nodes[index + 1],
-      reason = nodes[index + 2];
+    const outcome = nodes[index + 1];
+    const reason = nodes[index + 2];
+    assert.ok(outcome && reason, "missing issue outcome or reason");
+    assert.equal(node.field, "issue");
+    assert.ok(["invalid_syntax", "incomplete_syntax"].includes(outcome.kind));
     assert.equal(outcome.parent, index);
     assert.equal(reason.parent, index + 1);
     assert.deepEqual(
@@ -53,13 +81,13 @@ function issues(nodes) {
   });
 }
 
-function owners(nodes) {
+export function owners(nodes) {
   return nodes
     .filter(({ kind }) => kind === "syntax_issue")
     .map(({ parent }) => nodes[parent].kind);
 }
 
-function leaves(source, nodes) {
+export function leaves(source, nodes) {
   const bytes = Buffer.from(source);
   const parents = new Set(nodes.map(({ parent }) => parent));
   return nodes.flatMap((node, index) =>
@@ -68,5 +96,3 @@ function leaves(source, nodes) {
       : [[node.kind, bytes.subarray(node.start, node.end).toString()]],
   );
 }
-
-export { issues, leaves, owners, parseCst };

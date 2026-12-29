@@ -1,39 +1,19 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, before } from "node:test";
-import { createTreeSitter, root } from "../../scripts/tree-sitter.js";
-
+import { after } from "node:test";
+import Parser from "tree-sitter";
+import language from "../../bindings/node/index.js";
+import { buildParser, createTreeSitter } from "../../scripts/tree-sitter.js";
 import { parseCst } from "./cst.js";
 
-const commandTimeoutMs = 30_000;
-const commandMaxBufferBytes = 32 * 1024 * 1024;
-
-let runner;
-let directory;
-let configuration;
-let library;
-before(() => {
-  runner = createTreeSitter();
-  directory = runner.directory;
-  configuration = runner.configPath;
-  library = process.platform === "win32" ? "parser.dll" : "parser";
-  run(["build", "--output", join(directory, library), root]);
-});
-after(() => runner?.close());
-
-function run(args) {
-  const result = runner.run(args, {
-    encoding: "utf8",
-    timeout: commandTimeoutMs,
-    maxBuffer: commandMaxBufferBytes,
-  });
-  assert.ifError(result.error);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  return result.stdout;
+export function createParser() {
+  const parser = new Parser();
+  parser.setLanguage(language);
+  return parser;
 }
 
-function applyEdits(source, edits) {
+export function applyEdits(source, edits) {
   let bytes = Buffer.from(source);
   for (const edit of edits) {
     const { byte, deleteBytes, insert } = edit;
@@ -60,32 +40,47 @@ function applyEdits(source, edits) {
   return bytes;
 }
 
-function parse(source, edits = []) {
-  const path = join(directory, "input.editorconfig");
-  writeFileSync(path, source);
-  const text = run([
-    "parse",
-    "--encoding",
-    "utf8",
-    "--config-path",
-    configuration,
-    "--lib-path",
-    join(directory, library),
-    "--lang-name",
-    "editorconfig",
-    "--cst",
-    path,
-    ...(edits.length
-      ? [
-          "--edits",
-          ...edits.map(
-            ({ byte, deleteBytes, insert }) =>
-              `${byte} ${deleteBytes} ${insert}`,
-          ),
-        ]
-      : []),
-  ]);
-  return parseCst(text, applyEdits(source, edits));
+function formatEdit({ byte, deleteBytes, insert }) {
+  return `${byte} ${deleteBytes} ${insert}`;
 }
 
-export { applyEdits, parse };
+let runner;
+let library;
+after(() => runner?.close());
+
+const commandTimeoutMs = 30_000;
+const cstOutputLimitBytes = 32 * 1024 * 1024;
+
+function runParserCommand(args) {
+  const result = runner.run(args, {
+    timeout: commandTimeoutMs,
+    maxBuffer: cstOutputLimitBytes,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.signal, null);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  return result;
+}
+
+export function parse(source, edits = []) {
+  runner ??= createTreeSitter();
+  library ??= buildParser(runner);
+  const path = join(runner.directory, "input.editorconfig");
+  const bytes = applyEdits(source, edits);
+  writeFileSync(path, source);
+  const result = runParserCommand([
+    "parse",
+    "--config-path",
+    runner.configPath,
+    "--lib-path",
+    library,
+    "--lang-name",
+    "editorconfig",
+    "--encoding",
+    "utf8",
+    "--cst",
+    path,
+    ...(edits.length ? ["--edits", ...edits.map(formatEdit)] : []),
+  ]);
+  return parseCst(result.stdout, bytes);
+}

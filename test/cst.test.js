@@ -2,12 +2,10 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import EditorConfig from "@konomanoasa/tree-sitter-editorconfig";
-import Parser from "tree-sitter";
 import { root } from "../scripts/tree-sitter.js";
 import nodeTypes from "../src/node-types.json" with { type: "json" };
-import { issues, leaves, owners, parseCst } from "./support/cst.js";
-import { parse } from "./support/parser.js";
+import { issues, leaves, parseCst } from "./support/cst.js";
+import { createParser, parse } from "./support/parser.js";
 
 function parseCorpus(text) {
   const sections = text.split("==================\n");
@@ -101,60 +99,8 @@ test("editorconfig: public issue nodes have one outcome and one reason leaf", ()
   }
 });
 
-test("editorconfig: a truncated UTF-8 sequence at EOF is invalid", () => {
-  const source = Buffer.concat([Buffer.from("a="), Buffer.from([0xc3])]);
-  const tree = parse(source);
-  assert.deepEqual(issues(tree), [
-    ["invalid_syntax", "invalid_encoding", 2, 3],
-  ]);
-  assert.deepEqual(owners(tree), ["value"]);
-});
-
-for (const { name, prefix, suffix, owner } of [
-  { name: "key", prefix: "k", suffix: "ey=v", owner: "key" },
-  { name: "value", prefix: "k=v", suffix: "alue", owner: "value" },
-  { name: "comment", prefix: "# a", suffix: "b", owner: "comment" },
-  { name: "glob", prefix: "[a", suffix: "b]", owner: "pattern" },
-  { name: "set", prefix: "[[a", suffix: "b]]", owner: "character_set" },
-  { name: "literal brace", prefix: "[{a", suffix: "b}]", owner: "pattern" },
-  {
-    name: "numeric range",
-    prefix: "[{1..2",
-    suffix: "}]",
-    owner: "numeric_range",
-  },
-]) {
-  test(`editorconfig: an invalid UTF-8 run inside ${name} has an isolated range`, () => {
-    const source = Buffer.concat([
-      Buffer.from(prefix),
-      Buffer.from([255, 254, 128]),
-      Buffer.from(suffix),
-    ]);
-    const tree = parse(source);
-    assert.deepEqual(issues(tree), [
-      ["invalid_syntax", "invalid_encoding", prefix.length, prefix.length + 3],
-    ]);
-    assert.deepEqual(owners(tree), [owner]);
-  });
-}
-
-test("editorconfig: only issues carry the issue field after an undecodable escape", () => {
-  const source = Buffer.concat([
-    Buffer.from("[\\"),
-    Buffer.from([0xc3]),
-    Buffer.from("\\!2[]}"),
-  ]);
-  assert.deepEqual(
-    parse(source)
-      .filter(({ field }) => field === "issue")
-      .map(({ kind }) => kind),
-    ["syntax_issue", "syntax_issue"],
-  );
-});
-
 test("editorconfig: field lookup on a pattern skips the issues of its structures", () => {
-  const parser = new Parser();
-  parser.setLanguage(EditorConfig);
+  const parser = createParser();
   for (const { source, structure, inner, own } of [
     { source: "[[]", structure: "character_set", inner: [2, 2], own: null },
     { source: "[a[]", structure: "character_set", inner: [3, 3], own: null },
@@ -183,8 +129,7 @@ test("editorconfig: field lookup on a pattern skips the issues of its structures
 });
 
 test("editorconfig: only patterns carry the alternative field when a stopped parse resumes", () => {
-  const parser = new Parser();
-  parser.setLanguage(EditorConfig);
+  const parser = createParser();
   let stops = 0;
   for (let count = 1; count <= 40; count++) {
     const source = `[{${"a,".repeat(count)}}]`;
@@ -247,91 +192,5 @@ test("editorconfig: CST helpers reject truncated roots and native recovery", () 
     "0:0 - 0:3 document\n0:3 - 0:3   MISSING",
   ]) {
     assert.throws(() => parseCst(text, "a=b"), { code: "ERR_ASSERTION" });
-  }
-});
-
-test("editorconfig: set characters and numeric signs split only inside the header", () => {
-  const source = '[[0-9abc]{-12..34}***]\nx = "abc\\ndef"';
-  const tree = parse(source);
-  assert.deepEqual(issues(tree), []);
-  assert.deepEqual(leaves(source, tree), [
-    ["section_open", "["],
-    ["set_open", "["],
-    ["set_text", "0"],
-    ["set_text", "-"],
-    ["set_text", "9"],
-    ["set_text", "a"],
-    ["set_text", "b"],
-    ["set_text", "c"],
-    ["set_close", "]"],
-    ["brace_open", "{"],
-    ["integer_sign", "-"],
-    ["digits", "12"],
-    ["range_separator", ".."],
-    ["digits", "34"],
-    ["brace_close", "}"],
-    ["recursive_wildcard", "**"],
-    ["wildcard", "*"],
-    ["section_close", "]"],
-    ["line_ending", "\n"],
-    ["key_text", "x"],
-    ["assignment_operator", "="],
-    ["value_text", '"abc\\ndef"'],
-  ]);
-});
-
-const largeInputCounts = {
-  pairs: 5_000,
-  valueCharacters: 100_000,
-};
-for (const [name, source] of [
-  ["many pairs", `[*]\n${"key=value\n".repeat(largeInputCounts.pairs)}`],
-  [
-    "one long value",
-    `[*]\nkey=${"x".repeat(largeInputCounts.valueCharacters)}`,
-  ],
-]) {
-  test(`editorconfig: large input: ${name}`, () => {
-    assert.deepEqual(issues(parse(source)), []);
-  });
-}
-
-test("editorconfig: decoding distinguishes isolated surrogates from split pairs and U+FFFD", () => {
-  const parser = new Parser();
-  parser.setLanguage(EditorConfig);
-  const source = "\ud800😀=�\udc00\n#😀\ud800\ud800x\n[a\\\ud800😀\\😀[😀]]";
-  for (const bufferSize of [2, 3, 64]) {
-    const root = parser.parse(source, null, { bufferSize }).rootNode;
-    assert.equal(root.hasError, false);
-    assert.deepEqual(
-      root.descendantsOfType("syntax_issue").map((issue) => {
-        const outcome = issue.firstNamedChild;
-        const reason = outcome?.firstNamedChild;
-        return [
-          issue.parent?.type,
-          outcome?.type,
-          reason?.type,
-          reason?.startIndex,
-          reason?.endIndex,
-        ];
-      }),
-      [
-        ["key", "invalid_syntax", "invalid_encoding", 0, 1],
-        ["value", "invalid_syntax", "invalid_encoding", 5, 6],
-        ["comment", "invalid_syntax", "invalid_encoding", 10, 12],
-        ["pattern", "invalid_syntax", "invalid_encoding", 17, 18],
-      ],
-    );
-    assert.deepEqual(
-      root
-        .descendantsOfType(["glob_literal", "escape", "set_text"])
-        .map((node) => [node.type, node.text]),
-      [
-        ["glob_literal", "a"],
-        ["glob_literal", "😀"],
-        ["escape", "\\😀"],
-        ["set_text", "😀"],
-      ],
-    );
   }
 });

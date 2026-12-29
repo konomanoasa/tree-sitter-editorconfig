@@ -7,8 +7,7 @@ enum Line { LINE_START, BLANK_LINE, COMMENT_LINE, PAIR_LINE, HEADER_LINE };
 
 static const uint32_t NONE = UINT32_MAX;
 
-// A nonzero 19th byte in a state of up to 24 bytes can keep Tree-sitter 0.27.3
-// from finishing an interrupted parse. `kind` leaves it zero as fifth member.
+// Keep `kind` fifth so byte 19 stays zero when Tree-sitter 0.27.3 resumes.
 typedef struct {
   uint32_t position, content_end, equals;
   union {
@@ -84,7 +83,6 @@ static bool text(
   return emit(lexer, valid, token);
 }
 
-// After a decoding failure a range can only close, so blanks do not continue it.
 static bool cut_range(const bool *valid) {
   return valid[BRACE_CLOSE] &&
     !valid[INVALID_ENCODING] &&
@@ -248,8 +246,7 @@ stop_at_brace(Scanner *s, TSLexer *lexer, bool leading, enum Token *token) {
     return true;
   }
   if (separator != NONE) {
-    // A later comma could turn this into an alternation, so the mark
-    // stayed at the opening brace. Resume there to reach the first slash.
+    // A later comma can still turn the brace into an alternation.
     s->end.literal = position;
     if (s->position < separator) *token = LITERAL_PREFIX;
     return true;
