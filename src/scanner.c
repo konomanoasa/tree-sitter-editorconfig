@@ -246,7 +246,6 @@ stop_at_brace(Scanner *s, TSLexer *lexer, bool leading, enum Token *token) {
     return true;
   }
   if (separator != NONE) {
-    // A later comma can still turn the brace into an alternation.
     s->end.literal = position;
     if (s->position < separator) *token = LITERAL_PREFIX;
     return true;
