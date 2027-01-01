@@ -1,5 +1,5 @@
 NAME := tree-sitter-editorconfig
-VERSION := 0.13.0
+VERSION := 0.13.1
 DESCRIPTION := Tree-sitter grammar for EditorConfig.
 HOMEPAGE_URL := https://github.com/konomanoasa/tree-sitter-editorconfig
 
